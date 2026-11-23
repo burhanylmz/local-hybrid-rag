@@ -1,0 +1,20 @@
+# Python cache & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Local vector & metadata databases (auto-generated via `python -m src.ingest`)
+.storage/
+*.sqlite3
+*.db
+
+# Environment & IDE files
+.env
+.vscode/
+.idea/
+*.log
+.DS_Store
+Thumbs.db

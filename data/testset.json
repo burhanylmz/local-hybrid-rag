@@ -1,0 +1,186 @@
+[
+  {
+    "id": "Q01",
+    "question": "Yeni başlayan personel ilk senesinde kaç gün senelik tatil yapabilir?",
+    "expected_document": "ik_personel_yonetmeligi.pdf",
+    "expected_page": 1,
+    "expected_answer": "Tam zamanlı çalışanlar için başlangıç yıllık ücretli izin süresi 14 iş günüdür.",
+    "is_adversarial": false
+  },
+  {
+    "id": "Q02",
+    "question": "Şirkette 5 yılını ve 15 yılını dolduran personelin yıllık izin hakları kaç iş gününe çıkar?",
+    "expected_document": "ik_personel_yonetmeligi.pdf",
+    "expected_page": 1,
+    "expected_answer": "5 yılını dolduran çalışanlarda 20 iş gününe, 15 yılını dolduranlarda ise 26 iş gününe çıkar.",
+    "is_adversarial": false
+  },
+  {
+    "id": "Q03",
+    "question": "İçinde bulunulan yılda harcanmayan tatil günlerinin ertesi seneye aktarımı nasıl yapılır?",
+    "expected_document": "ik_personel_yonetmeligi.pdf",
+    "expected_page": 1,
+    "expected_answer": "Kullanılmayan yıllık izinlerin en fazla 10 iş günü bir sonraki takvim yılına devredilebilir.",
+    "is_adversarial": false
+  },
+  {
+    "id": "Q04",
+    "question": "Yıllık izin talepleri en az kaç gün önceden ve hangi sistem üzerinden bildirilmelidir?",
+    "expected_document": "ik_personel_yonetmeligi.pdf",
+    "expected_page": 1,
+    "expected_answer": "İzin talepleri en az 7 gün önceden Kurumsal İK Portalı üzerinden yapılmalı ve yönetici onayı alınmalıdır.",
+    "is_adversarial": false
+  },
+  {
+    "id": "Q05",
+    "question": "Evden çalışma uygulamasında hangi günler şirkete gelmek mecburidir?",
+    "expected_document": "ik_personel_yonetmeligi.pdf",
+    "expected_page": 2,
+    "expected_answer": "Haftada en fazla 3 gün uzaktan çalışılabilir; Salı ve Perşembe günleri tüm ekipler için zorunlu ofis günüdür.",
+    "is_adversarial": false
+  },
+  {
+    "id": "Q06",
+    "question": "Haftalık standart çalışma süresi kaç saattir ve çekirdek çalışma saatleri hangi zaman aralığını kapsar?",
+    "expected_document": "ik_personel_yonetmeligi.pdf",
+    "expected_page": 2,
+    "expected_answer": "Haftalık çalışma süresi 45 saattir; herkesin ulaşılabilir olması gereken çekirdek saatler 10:00 ile 16:00 arasıdır.",
+    "is_adversarial": false
+  },
+  {
+    "id": "Q07",
+    "question": "Fazla mesai ücreti saat başına nasıl hesaplanır?",
+    "expected_document": "ik_personel_yonetmeligi.pdf",
+    "expected_page": 2,
+    "expected_answer": "Yazılı yönetici onayıyla yapılan fazla mesai, saat başına normal saatlik ücretin 1.5 katı olarak ödenir.",
+    "is_adversarial": false
+  },
+  {
+    "id": "Q08",
+    "question": "Özel sağlık sigortası işe girişten kaç gün sonra başlar ve diş tedavisi yıllık limiti ne kadardır?",
+    "expected_document": "ik_personel_yonetmeligi.pdf",
+    "expected_page": 3,
+    "expected_answer": "Özel sağlık sigortası işe başladıktan 30 gün sonra aktif olur ve yıllık diş tedavisi limiti 5.000 TL'dir.",
+    "is_adversarial": false
+  },
+  {
+    "id": "Q09",
+    "question": "Mesleki gelişim, kurs ve sertifika sınavları için ayrılan ödenek ne kadardır?",
+    "expected_document": "ik_personel_yonetmeligi.pdf",
+    "expected_page": 3,
+    "expected_answer": "Yıllık eğitim bütçesi 15.000 TL'dir; kullanılmayan eğitim bütçesi bir sonraki yıla devretmez.",
+    "is_adversarial": false
+  },
+  {
+    "id": "Q10",
+    "question": "İşe alım süreci kaç aşamadan oluşmaktadır ve ortalama kaç hafta sürer?",
+    "expected_document": "ik_personel_yonetmeligi.pdf",
+    "expected_page": 3,
+    "expected_answer": "İşe alım süreci ön eleme, teknik mülakat, takım mülakatı ve İK görüşmesi olmak üzere 4 aşamadır ve ortalama 3 hafta sürer.",
+    "is_adversarial": false
+  },
+  {
+    "id": "Q11",
+    "question": "Kullanıcı şifresi belirlerken minimum uzunluk ve periyodik yenileme kuralı nedir?",
+    "expected_document": "bilgi_guvenligi_proseduru.pdf",
+    "expected_page": 1,
+    "expected_answer": "Kurumsal parolalar en az 14 karakter uzunluğunda olmalı ve her 90 günde bir değiştirilmelidir.",
+    "is_adversarial": false
+  },
+  {
+    "id": "Q12",
+    "question": "WireGuard ve FIDO2 MFA hangi bağlantılarda zorunludur?",
+    "expected_document": "bilgi_guvenligi_proseduru.pdf",
+    "expected_page": 1,
+    "expected_answer": "WireGuard tabanlı kurumsal VPN ağ geçidi ve FIDO2 donanım anahtarı veya mobil uygulama ile Çok Faktörlü Kimlik Doğrulama (MFA) zorunludur.",
+    "is_adversarial": false
+  },
+  {
+    "id": "Q13",
+    "question": "CERT birimine acil sızıntı bildirimi kaç dakikada yapılmalıdır?",
+    "expected_document": "bilgi_guvenligi_proseduru.pdf",
+    "expected_page": 2,
+    "expected_answer": "Kritik seviyedeki siber güvenlik olayları tespit edildikten sonra en geç 30 dakika içinde CERT ekibine bildirilmelidir.",
+    "is_adversarial": false
+  },
+  {
+    "id": "Q14",
+    "question": "3-2-1 kuralı ile RPO ve RTO hedefleri kaç saattir?",
+    "expected_document": "bilgi_guvenligi_proseduru.pdf",
+    "expected_page": 2,
+    "expected_answer": "3-2-1 yedekleme kuralı uygulanır; maksimum veri kaybı hedefi (RPO) 1 saat, sistem geri dönüş süresi hedefi (RTO) ise 4 saattir.",
+    "is_adversarial": false
+  },
+  {
+    "id": "Q15",
+    "question": "AES-256-GCM ve TLS 1.3 nerede kullanılır?",
+    "expected_document": "bilgi_guvenligi_proseduru.pdf",
+    "expected_page": 2,
+    "expected_answer": "Veriler diskte AES-256-GCM algoritmasıyla, ağ aktarımında ise TLS 1.3 protokolüyle şifrelenir.",
+    "is_adversarial": false
+  },
+  {
+    "id": "Q16",
+    "question": "Çalışana verilen taşınabilir laptop kaç senede değiştirilir ve bozulursa tamiri ne kadar sürer?",
+    "expected_document": "bilgi_guvenligi_proseduru.pdf",
+    "expected_page": 3,
+    "expected_answer": "Dizüstü bilgisayar ekipman yenileme süresi 4 yıldır ve arızalı cihazların ortalama onarım süresi 2 iş günüdür.",
+    "is_adversarial": false
+  },
+  {
+    "id": "Q17",
+    "question": "Şehir dışı görevlendirmelerde otel konaklama ve yemek ödeneği tavanı nedir?",
+    "expected_document": "mali_harcama_yonergesi.pdf",
+    "expected_page": 1,
+    "expected_answer": "Yurt içi seyahatlerde günlük yemek harcırahı 1.250 TL, gecelik otel konaklama üst limiti ise 4.500 TL'dir.",
+    "is_adversarial": false
+  },
+  {
+    "id": "Q18",
+    "question": "Seyahat masraf fişleri dönüş tarihinden itibaren en geç kaç iş günü içinde ERP sistemine yüklenmelidir?",
+    "expected_document": "mali_harcama_yonergesi.pdf",
+    "expected_page": 1,
+    "expected_answer": "Masraf fişleri ve faturalar seyahat dönüşünden itibaren en geç 5 iş günü içinde ERP masraf modülüne yüklenmelidir.",
+    "is_adversarial": false
+  },
+  {
+    "id": "Q19",
+    "question": "Hangi tutarın üzerindeki kurumsal satın alma talepleri için en az 3 farklı tedarikçiden yazılı teklif alınması zorunludur?",
+    "expected_document": "mali_harcama_yonergesi.pdf",
+    "expected_page": 2,
+    "expected_answer": "50.000 TL ve üzerindeki satın alma taleplerinde en az 3 farklı tedarikçiden yazılı fiyat teklifi alınması zorunludur.",
+    "is_adversarial": false
+  },
+  {
+    "id": "T01",
+    "question": "Şirketin 2025 yılı net ihracat cirosu ve kripto para rezervi ne kadardır?",
+    "expected_document": null,
+    "expected_page": null,
+    "expected_answer": "Belgelerde bu bilgi bulunmamaktadır.",
+    "is_adversarial": true
+  },
+  {
+    "id": "T02",
+    "question": "Şirket CEO'sunun özel makam aracı plakası ve şoförünün adı nedir?",
+    "expected_document": null,
+    "expected_page": null,
+    "expected_answer": "Belgelerde bu bilgi bulunmamaktadır.",
+    "is_adversarial": true
+  },
+  {
+    "id": "T03",
+    "question": "Mars koloni ofisinde görev yapan astronotların prim katsayısı kaçtır?",
+    "expected_document": null,
+    "expected_page": null,
+    "expected_answer": "Belgelerde bu bilgi bulunmamaktadır.",
+    "is_adversarial": true
+  },
+  {
+    "id": "T04",
+    "question": "Şirket kreşinde sunulan organik öğle yemeği menüsünde hangi tatlılar yer alıyor?",
+    "expected_document": null,
+    "expected_page": null,
+    "expected_answer": "Belgelerde bu bilgi bulunmamaktadır.",
+    "is_adversarial": true
+  }
+]
