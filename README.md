@@ -23,10 +23,10 @@ Kurumsal PDF belgeleri ve üniversite yönergeleri üzerinde **%100 çevrimdış
   - **RAG-Fusion**: Kullanıcı sorusundan 3–4 alternatif arama sorgusu türeterek kelime uyumsuzluğu (vocabulary mismatch) sorununu aşar.
   - **Reciprocal Rank Fusion ($k=60$)**: Anlamsal vektör araması ile `rank-bm25` (`BM25Okapi`) anahtar kelime aramasından gelen farklı ölçekteki listeleri sıra tabanlı birleştirir:
     $$\text{RRF\_Skoru}(d) = \sum_{m} \frac{1}{60 + \text{Sıra}_m(d)}$$
-- **FlashRank CPU Reranker (ONNX)**: RRF birleştirmesinden çıkan en iyi 20 adayı GPU gerektirmeden CPU üzerinde çalışan `ms-marco-MiniLM-L-12-v2` çapraz kodlayıcı (cross-encoder) modeliyle yeniden sıralayarak en alakalı 3–5 parçayı seçer.
+- **FlashRank Çok Dilli CPU Reranker (ONNX)**: RRF birleştirmesinden çıkan en iyi 20 adayı GPU gerektirmeden CPU üzerinde çalışan çok dilli `ms-marco-MultiBERT-L-12` çapraz kodlayıcı (cross-encoder) modeliyle (512 token sınırında kesilmeyi önleyen sorgu odaklı pencereleme ve `bge-m3` + kelime kapsamı harmanlamasıyla) yeniden sıralayarak en alakalı 4 parçayı seçer.
 - **5 Katmanlı Halüsinasyon Kalkanı (`src/guardrails.py`)**:
   1. **Katman 1 — Girdi Denetimi**: Minimum karakter sınırının (`4 karakter`) altındaki boş veya anlamsız sorguları LLM'e gitmeden reddeder.
-  2. **Katman 2 — Güven Eşiği (Confidence Gate)**: En iyi parçanın güven skoru eşik değerinin (`0.29`) altındaysa LLM hiç çağrılmaz; doğrudan `"Belgelerde bu bilgi bulunmamaktadır."` yanıtı dönülür.
+  2. **Katman 2 — Güven Eşiği (Confidence Gate)**: Getirilen en iyi parçanın güven skoru eşik değerinin (`0.61`) altındaysa LLM hiç çağrılmaz; doğrudan `"Belgelerde bu bilgi bulunmamaktadır."` yanıtı dönülür.
   3. **Katman 3 — Yorumsuz Çıkarım (`temperature = 0`)**: Tüm model çağrılarında rastgelelik ve yaratıcılık sıfırlanır.
   4. **Katman 4 — Zorunlu Kaynak ve Sayfa Atfı**: Sistem promptu her bilginin sonuna `[1]`, `[2]` formatında PDF adı ve sayfa numarası eklenmesini zorunlu kılar.
   5. **Katman 5 — Kelime Örtüşme Kontrolü & Extractive Fallback**: Üretilen yanıtın getirilen kaynak parçalarla kelime örtüşme oranını (`compute_lexical_overlap`) denetler; uydurma riski varsa LLM yanıtını iptal edip belgedeki orijinal ham cümleyi doğrudan ekrana basar.
@@ -37,19 +37,23 @@ Kurumsal PDF belgeleri ve üniversite yönergeleri üzerinde **%100 çevrimdış
 
 ```text
 local-hybrid-rag/
+├── .streamlit/
+│   └── config.toml         # Kurumsal arayüz tema yapılandırması
+├── assets/
+│   └── asu_logo.png        # Kurumsal başlık logosu
 ├── data/
-│   ├── docs/               # Kurumsal PDF belgeleri ve yönergeler
-│   └── testset.json        # 23 soruluk (19 gerçek + 4 tuzak) akademik doğrulama veri seti
+│   ├── docs/               # Aksaray Üniversitesi 26 gerçek mevzuat/yönerge PDF belgesi (315 parça)
+│   └── testset.json        # 23 soruluk (19 gerçek mevzuat + 4 tuzak) akademik doğrulama veri seti
 ├── src/
-│   ├── config.py           # Model adları, güven eşikleri, RRF k=60 ve parçalama ayarları
-│   ├── ingest.py           # PyPDF okuma, ~500 token cümle sınırına duyarlı bölme, ChromaDB + SQLite kayıt
-│   ├── retrieval.py        # RAG-Fusion, Vektör + BM25 hibrit arama, RRF (k=60) ve FlashRank
+│   ├── config.py           # Model adları, güven eşikleri (0.61), RRF k=60 ve parçalama ayarları
+│   ├── ingest.py           # PyPDF + EBYS temizleme, ~500 token cümle duyarlı bölme, ChromaDB + SQLite kayıt
+│   ├── retrieval.py        # RAG-Fusion, Vektör + BM25 hibrit arama, RRF (k=60) ve çok dilli FlashRank
 │   ├── guardrails.py       # 5 katmanlı halüsinasyon kalkanı ve doğrulama kontrolleri
 │   ├── llm.py              # Ollama bağlantısı, deterministik yanıt üretimi ve bütünsel belge özetleme
 │   ├── api.py              # FastAPI + Pydantic REST uçları (/ingest, /ask, /summarize, /health)
 │   ├── ask.py              # Rich destekli CLI (--fusion, --compare, --show-chunks parametreleri)
 │   └── evaluate.py         # 4 arama modunu kıyaslayıp Hit%, MRR, Sadakat ve Reddetme% hesaplayan motor
-├── app.py                  # Streamlit web arayüzü (PDF yükleme, sohbet, tıklanabilir sayfa kanıt panelleri)
+├── app.py                  # Kurumsal Streamlit web arayüzü (PDF yükleme, sohbet, tıklanabilir kanıt panelleri)
 ├── requirements.txt
 └── README.md
 ```
@@ -58,17 +62,17 @@ local-hybrid-rag/
 
 ## 📊 Akademik Doğrulama ve Kıyaslama Sonuçları (`src/evaluate.py`)
 
-`data/testset.json` içindeki **23 soruluk (19 gerçek kurumsal soru + 4 belgede olmayan tuzak soru)** veri seti üzerinde `python -m src.evaluate --top-k 2` komutuyla elde edilen 4 arama modu performans kıyaslaması:
+Aksaray Üniversitesi Öğrenci İşleri Daire Başkanlığı'na ait **26 gerçek mevzuat ve yönerge PDF'i (315 parça)** ile hazırlanan `data/testset.json` (**19 gerçek mevzuat sorusu + 4 belgede olmayan tuzak soru**) üzerinde yerel `bge-m3` + `qwen2.5` + çok dilli `ms-marco-MultiBERT-L-12` modelleriyle (`python -m src.evaluate`, `Top-K = 4`) elde edilen gerçek performans sonuçları:
 
 | Arama Modu | Hit% (İsabet) | MRR (Sıra Kalitesi) | Sadakat (Groundedness%) | Tuzak Reddetme% | Ort. Süre |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **1. Yalnızca Vektör (ChromaDB `bge-m3`)** | %100.00 | 1.0000 | %100.00 | %100.00 | 116.5 ms |
-| **2. Yalnızca BM25 (`rank-bm25`)** | %89.47 | 0.8684 | %95.65 | %100.00 | 2.1 ms |
-| **3. Hibrit RRF ($k=60$)** | %94.74 | 0.9474 | %100.00 | %100.00 | 10.0 ms |
-| **4. Hibrit + FlashRank (ONNX CPU)** | **%100.00** | **1.0000** | **%100.00** | **%100.00** | 512.3 ms |
+| **1. Yalnızca Vektör (ChromaDB `bge-m3`)** | %100.00 | 0.8333 | %100.00 | %100.00 | 6908.5 ms |
+| **2. Yalnızca BM25 (`rank-bm25`)** | %94.74 | 0.8816 | %95.65 | %100.00 | 5585.4 ms |
+| **3. Hibrit RRF ($k=60$)** | %100.00 | 0.8947 | %99.99 | %100.00 | 5644.6 ms |
+| **4. Hibrit + FlashRank (`ms-marco-MultiBERT-L-12` CPU)** | **%100.00** | **0.9211** | **%99.92** | **%100.00** | 9832.1 ms |
 
-- **BM25 vs. Hibrit**: Sorguda belgedeki kelimenin birebir aynısı yerine eş anlamlısı (*"senelik tatil"*, *"taşınabilir laptop"*) kullanıldığında saf BM25 araması `%89.47` isabette kalırken, **Hibrit RRF ($k=60$)** isabeti `%94.74`'e, **Hibrit + FlashRank** ise `%100.00` isabet ve `1.0000` MRR sıra kalitesine taşımaktadır.
-- **Tuzak Soru Reddetme (%100)**: Belgede yer almayan 4 tuzak sorunun tamamı 5 katmanlı halüsinasyon kalkanı tarafından yakalanarak uydurma (hallucination) üretmeden reddedilmiştir.
+- **Kademeli Hibrit Kazanç**: Yalnızca Vektör araması tüm belgeleri yakalasa da (`%100.00 Hit`) sıra kalitesinde `0.8333 MRR`'da kalmakta; yalnızca BM25 sıra kalitesini `0.8816 MRR`'a taşırken kelime uyumsuzluğunda belge kaçırmaktadır (`%94.74 Hit`). **Hibrit RRF ($k=60$)** her iki tekil yöntemi geride bırakarak `%100.00 Hit` ve `0.8947 MRR` sağlamakta; **Hibrit + Çok Dilli FlashRank** ise `%100.00 Hit` ve **`0.9211 MRR`** ile en yüksek sıralama kalitesine ulaşmaktadır.
+- **Tuzak Soru Reddetme (%100.00)**: Mevzuatlarda yer almayan 4 tuzak sorunun tamamı 5 katmanlı halüsinasyon kalkanı (`CONFIDENCE_THRESHOLD = 0.61`) tarafından yakalanarak sıfır halüsinasyonla reddedilmiştir.
 
 ---
 
@@ -96,10 +100,10 @@ python -m src.ingest
 ### 4. Rich CLI ile Soru Sorun ve Arama Modlarını Kıyaslayın
 ```bash
 # Tekil sorgu + seçilen parçaları gösterme
-python -m src.ask "Tam zamanlı çalışanlar için yıllık izin kaç iş günüdür?" --show-chunks
+python -m src.ask "Elektronik Yoklama Sistemi üzerinden alınan yoklama süresi en fazla kaç dakikadır?" --show-chunks
 
 # RAG-Fusion + 3 Arama Modunu (Vektör, BM25, Hibrit+FlashRank) yan yana kıyaslama
-python -m src.ask "Tam zamanlı çalışanlar için yıllık izin kaç iş günüdür?" --fusion --compare --show-chunks
+python -m src.ask "Elektronik Yoklama Sistemi üzerinden alınan yoklama süresi en fazla kaç dakikadır?" --fusion --compare --show-chunks
 ```
 
 ### 5. Akademik Doğrulama Motorunu Çalıştırın

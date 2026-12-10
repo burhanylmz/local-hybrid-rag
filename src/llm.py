@@ -12,6 +12,8 @@ from __future__ import annotations
 import re
 import time
 
+from collections import Counter
+
 from . import config
 from .guardrails import (
     build_extractive_fallback,
@@ -23,7 +25,12 @@ from .guardrails import (
     layer4_build_cited_prompt,
     layer5_verify_and_fallback,
 )
-from .ingest import fetch_document_chunks, is_ollama_reachable, list_indexed_documents
+from .ingest import (
+    clean_page_text,
+    fetch_document_chunks,
+    is_ollama_reachable,
+    list_indexed_documents,
+)
 from .retrieval import RetrievalMode, retrieve_chunks
 
 _SUMMARY_INTENT_KEYWORDS = (
@@ -53,7 +60,7 @@ def _call_ollama_chat(system_prompt: str, user_prompt: str) -> str | None:
     try:
         import ollama
 
-        client = ollama.Client(host=config.OLLAMA_HOST, timeout=15.0)
+        client = ollama.Client(host=config.OLLAMA_HOST, timeout=120.0, trust_env=False)
         response = client.chat(
             model=config.LLM_MODEL_NAME,
             messages=[
@@ -66,6 +73,158 @@ def _call_ollama_chat(system_prompt: str, user_prompt: str) -> str | None:
         return (content or "").strip()
     except Exception:
         return None
+
+
+_ORDINAL_DOT_RE = re.compile(r"\b(\d{1,2}|[IVX]{1,4})\.(?=\s)")
+_ABBREV_DOT_RE = re.compile(r"\b(vb|dr|prof|doç|yrd|arş|gör|mad|bkz|örn|say|vd|vs|st)\.(?=\s)", re.IGNORECASE)
+_REGULATORY_KEYWORDS = (
+    "madde", "amaç", "kapsam", "zorunlu", "en az", "en fazla", "başvuru",
+    "sınav", "yarıyıl", "kredi", "akts", "agno", "hak", "şart", "koşul",
+    "iptal", "itiraz", "yürürlüğe", "başarılı", "başarısız", "not", "kontenjan",
+    "devam", "muaf", "diploma", "kayıt", "süre",
+)
+
+
+def _split_turkish_sentences(text: str) -> list[str]:
+    """
+    Sıra sayıları (5., V.), tarihler ve kısaltmalar (vb., mad.) üzerinde bölmeden
+    Türkçe cümle sınırlarına göre temiz cümle listesi üretir.
+    """
+    cleaned = clean_page_text(text)
+    if not cleaned:
+        return []
+    normalized = re.sub(r"\s+", " ", cleaned).strip()
+    sentinel = "\u0001"
+    masked = _ORDINAL_DOT_RE.sub(lambda m: f"{m.group(1)}{sentinel}", normalized)
+    masked = _ABBREV_DOT_RE.sub(lambda m: f"{m.group(1)}{sentinel}", masked)
+    raw_parts = re.split(r"(?<=[.!?])\s+", masked)
+    sentences: list[str] = []
+    for part in raw_parts:
+        restored = part.replace(sentinel, ".").strip()
+        if restored:
+            sentences.append(restored)
+    return sentences
+
+
+def _score_summary_sentence(sentence: str) -> float:
+    """Bilgilendirici mevzuat cümlelerini puanlar; başlık/tanım kırıntılarını düşürür."""
+    length = len(sentence)
+    if length < 40 or length > 420:
+        return -5.0
+
+    low = sentence.lower()
+    score = 0.0
+    if 65 <= length <= 320:
+        score += 2.0
+    if "madde" in low:
+        score += 2.5
+    if re.search(r"\d", low):
+        score += 1.5
+    score += sum(1.0 for kw in _REGULATORY_KEYWORDS if kw in low)
+
+    # Uzun "Tanımlar ... ifade eder." cümlelerini veya çıplak başlıkları geri planda tut
+    if "ifade eder" in low and length > 260:
+        score -= 2.5
+    if sentence.isupper():
+        score -= 4.0
+    return score
+
+
+def _build_extractive_document_summary(
+    target_doc: str,
+    doc_chunks: list[dict],
+    pages: list[int],
+) -> str:
+    """
+    Ollama çevrimdışı olduğunda tüm sayfaları tarayarak tekrarlayan üst/alt
+    bilgileri eler, Amaç/Kapsam ve temel düzenleme maddelerini yapılandırılmış
+    [Sayfa X] atıflı bütünsel özet olarak sunar.
+    """
+    per_page_sentences: dict[int, list[str]] = {}
+    sentence_page_freq: Counter[str] = Counter()
+
+    for p_num in pages:
+        p_chunks = [c["raw_text"] for c in doc_chunks if int(c["page_number"]) == p_num]
+        combined = " ".join(p_chunks).strip()
+        sents = _split_turkish_sentences(combined)
+        per_page_sentences[p_num] = sents
+        for s in {s.lower() for s in sents}:
+            sentence_page_freq[s] += 1
+
+    # 2+ sayfada birebir tekrarlanan üst/alt şablon cümlelerini ele
+    multi_page = len(pages) >= 2
+    filtered_per_page: dict[int, list[str]] = {}
+    for p_num in pages:
+        filtered_per_page[p_num] = [
+            s
+            for s in per_page_sentences[p_num]
+            if not (multi_page and sentence_page_freq[s.lower()] > 1)
+        ]
+
+    # 1. Amaç ve Kapsam maddelerini tespit et
+    purpose_bullets: list[str] = []
+    seen_texts: set[str] = set()
+    for p_num in pages[:2]:
+        for s in filtered_per_page.get(p_num, []):
+            low = s.lower()
+            if ("amac" in low or "amacı" in low or "kapsam" in low or "madde 1" in low or "madde 2" in low) and 40 <= len(s) <= 380:
+                norm_s = s.lower()
+                if norm_s not in seen_texts:
+                    seen_texts.add(norm_s)
+                    purpose_bullets.append(f"- {s} [Sayfa {p_num}]")
+                if len(purpose_bullets) >= 2:
+                    break
+        if len(purpose_bullets) >= 2:
+            break
+
+    # 2. Tüm sayfalardan en bilgilendirici düzenleme maddelerini seç (maks ~10 madde)
+    candidates: list[tuple[int, float, str]] = []
+    for p_num in pages:
+        page_sents = filtered_per_page.get(p_num, [])
+        scored = sorted(
+            ((_score_summary_sentence(s), s) for s in page_sents if s.lower() not in seen_texts),
+            key=lambda x: x[0],
+            reverse=True,
+        )
+        added_for_page = 0
+        for sc, s in scored:
+            if added_for_page >= 2:
+                break
+            if sc < 0.0 and len(page_sents) > 1:
+                continue
+            if s.lower() in seen_texts:
+                continue
+            seen_texts.add(s.lower())
+            candidates.append((p_num, sc, s))
+            added_for_page += 1
+
+    # Uzun belgelerde en yüksek puanlı ilk 10 maddeyi sayfa sırasıyla tut
+    if len(candidates) > 10:
+        top_10 = sorted(candidates, key=lambda x: x[1], reverse=True)[:10]
+        candidates = sorted(top_10, key=lambda x: x[0])
+
+    # Fallback: filtre sonrası boş kalırsa sayfalardan ilk anlamlı metni al
+    if not purpose_bullets and not candidates:
+        for p_num in pages[:5]:
+            p_sents = per_page_sentences.get(p_num, [])
+            if p_sents:
+                candidates.append((p_num, 0.0, p_sents[0][:300]))
+
+    sections: list[str] = [
+        f"**{target_doc}** belgesi toplam **{len(pages)} sayfa** ve **{len(doc_chunks)} parçadan** oluşmaktadır.\n"
+    ]
+    if purpose_bullets:
+        sections.append("### 🎯 Amaç ve Kapsam\n" + "\n".join(purpose_bullets))
+    if candidates:
+        reg_lines = [f"- **Sayfa {p}:** {s} [Sayfa {p}]" for p, _, s in candidates]
+        sections.append("### 📌 Temel Düzenlemeler ve Öne Çıkan Maddeler\n" + "\n".join(reg_lines))
+
+    sections.append(
+        "\n> ℹ️ *Yerel LLM (`qwen2.5`) şu an çevrimdışı olduğu için deterministik çıkarımsal "
+        "(extractive) bütünsel özetleme kullanıldı; Ollama ve `qwen2.5` çalıştırıldığında otomatik olarak "
+        "tam sentezlenmiş LLM özetine geçilir.*"
+    )
+    return "\n\n".join(sections)
 
 
 def summarize_document(document_name: str | None = None) -> dict:
@@ -104,7 +263,7 @@ def summarize_document(document_name: str | None = None) -> dict:
 
     pages = sorted({int(c["page_number"]) for c in doc_chunks})
     full_document_text = "\n\n".join(
-        f"[Sayfa {c['page_number']}]\n{c['raw_text']}" for c in doc_chunks
+        f"[Sayfa {c['page_number']}]\n{clean_page_text(c['raw_text'])}" for c in doc_chunks
     )
 
     system_prompt = (
@@ -121,19 +280,7 @@ def summarize_document(document_name: str | None = None) -> dict:
 
     llm_summary = _call_ollama_chat(system_prompt, user_prompt)
     if not llm_summary:
-        # Çevrimdışı deterministik bütünsel belge özeti (her sayfadan anahtar cümleler)
-        page_highlights: list[str] = []
-        for p_num in pages:
-            p_chunks = [c["raw_text"] for c in doc_chunks if int(c["page_number"]) == p_num]
-            combined = " ".join(p_chunks).strip()
-            sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", combined) if len(s.strip()) > 15]
-            preview = " ".join(sentences[:2]) if sentences else combined[:240]
-            page_highlights.append(f"- **Sayfa {p_num}**: {preview} [Sayfa {p_num}]")
-
-        llm_summary = (
-            f"**{target_doc}** belgesi toplam **{len(pages)} sayfa** ve **{len(doc_chunks)} parçadan** oluşmaktadır:\n\n"
-            + "\n".join(page_highlights)
-        )
+        llm_summary = _build_extractive_document_summary(target_doc, doc_chunks, pages)
 
     elapsed_ms = round((time.perf_counter() - t0) * 1000)
     return {

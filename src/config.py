@@ -20,6 +20,14 @@ for _stream in (sys.stdout, sys.stderr):
         except Exception:
             pass
 
+# Yerel Ollama çağrılarının (localhost/127.0.0.1) sistem HTTP vekil sunucusuna yönlendirilmesini önle
+for _proxy_var in ("NO_PROXY", "no_proxy"):
+    _existing = [x.strip() for x in os.environ.get(_proxy_var, "").split(",") if x.strip()]
+    for _local_host in ("localhost", "127.0.0.1"):
+        if _local_host not in _existing:
+            _existing.append(_local_host)
+    os.environ[_proxy_var] = ",".join(_existing)
+
 # --- Klasör ve Veritabanı Yolları ---
 BASE_DIR: Path = Path(__file__).resolve().parent.parent
 DATA_DIR: Path = BASE_DIR / "data"
@@ -48,11 +56,11 @@ RRF_K: int = 60                  # Reciprocal Rank Fusion sabiti: Σ 1 / (60 + r
 RRF_CANDIDATE_POOL: int = 20     # FlashRank'e gönderilecek en iyi RRF aday sayısı
 FINAL_TOP_K: int = 4             # Yeniden sıralama sonrası LLM'e aktarılacak parça sayısı (3-5 arası)
 FUSION_QUERY_VARIANTS: int = 3   # RAG-Fusion aktifken türetilecek alternatif sorgu sayısı
-FLASHRANK_MODEL_NAME: str = os.getenv("RAG_FLASHRANK_MODEL", "ms-marco-MiniLM-L-12-v2")
+FLASHRANK_MODEL_NAME: str = os.getenv("RAG_FLASHRANK_MODEL", "ms-marco-MultiBERT-L-12")
 
 # --- 5 Katmanlı Halüsinasyon Kalkanı (Guardrails) Eşikleri ---
 MIN_QUERY_LENGTH: int = 4        # Katman 1: Minimum anlamlı sorgu karakter sayısı
-CONFIDENCE_THRESHOLD: float = float(os.getenv("RAG_CONFIDENCE_THRESHOLD", "0.29"))  # Katman 2: Güven eşiği
+CONFIDENCE_THRESHOLD: float = float(os.getenv("RAG_CONFIDENCE_THRESHOLD", "0.61"))  # Katman 2: Güven eşiği (bge-m3 ölçeği)
 MIN_LEXICAL_OVERLAP: float = 0.16  # Katman 5: Üretilen yanıt ile kaynak parçalar arası minimum kelime örtüşmesi
 MAX_NGRAM_REPEAT: int = 5        # Katman 5: Tekrarlayan n-gram bozuk üretim tespiti
 

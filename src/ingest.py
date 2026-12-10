@@ -116,15 +116,35 @@ def split_into_sentence_aware_chunks(
     return chunks
 
 
+_EBYS_PATTERNS = (
+    re.compile(r"Evrakın\s+elektronik\s+imzalı\s+suretine[\s\S]{0,300}?erişebilirsiniz\.?", re.IGNORECASE),
+    re.compile(r"Bu\s+Belge\s+5070\s+sayılı\s+Elektronik\s+İmza\s+Kanunu['’]?nun[\s\S]{0,200}?imzalanmıştır\.?", re.IGNORECASE),
+    re.compile(r"Bu\s+belge,?\s+güvenli\s+elektronik\s+imza\s+ile\s+imzalanmıştır\.?", re.IGNORECASE),
+)
+
+
+def clean_page_text(text: str) -> str:
+    """
+    Sayfa metnindeki tekrarlayan EBYS elektronik imza doğrulama üst/alt
+    bilgilerini ve gereksiz boşlukları temizler.
+    """
+    cleaned = text or ""
+    for pattern in _EBYS_PATTERNS:
+        cleaned = pattern.sub(" ", cleaned)
+    cleaned = re.sub(r"[ \t]+", " ", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+    return cleaned.strip()
+
+
 def extract_pdf_pages(pdf_path: Path) -> list[tuple[int, str]]:
     """
-    PDF dosyasını PyPDF ile okur ve (sayfa_numarası, sayfa_metni) çiftleri döner.
-    Sayfa numaraları 1'den başlar.
+    PDF dosyasını PyPDF ile okur, EBYS şablon metinlerini temizler ve
+    (sayfa_numarası, sayfa_metni) çiftleri döner. Sayfa numaraları 1'den başlar.
     """
     reader = PdfReader(str(pdf_path))
     pages: list[tuple[int, str]] = []
     for idx, page in enumerate(reader.pages, start=1):
-        extracted = (page.extract_text() or "").strip()
+        extracted = clean_page_text(page.extract_text() or "")
         if extracted:
             pages.append((idx, extracted))
     return pages
@@ -310,23 +330,27 @@ def count_indexed_chunks(db_path: Path = config.SQLITE_DB_PATH) -> int:
 
 
 _SEMANTIC_CONCEPT_CLUSTERS: dict[str, tuple[str, ...]] = {
-    "concept_annual_leave": ("izin", "izni", "tatil", "senelik", "ücretli izin", "dinlenme", "14 iş günü"),
-    "concept_tenure_leave": ("kıdem", "kıdemli", "dolduran", "emektar", "artışı", "20 iş günü", "26 iş günü"),
-    "concept_carryover": ("devir", "devredilebilir", "aktarım", "aktarılabilir", "ertesi seneye", "sonraki takvim"),
-    "concept_remote_work": ("uzaktan", "evden", "hibrit", "ofis günü", "salı", "perşembe", "şirkete gelmek"),
-    "concept_work_hours": ("mesai", "çekirdek", "haftalık", "45 saat", "10:00", "16:00", "fazla mesai", "1.5 katı"),
-    "concept_health_insurance": ("sağlık", "sigorta", "sigortası", "poliçe", "diş tedavisi", "5.000 tl"),
-    "concept_training_budget": ("eğitim", "bütçe", "bütçesi", "kurs", "konferans", "sertifika", "kitap", "gelişim", "ödenek", "15.000 tl"),
-    "concept_hiring_process": ("işe alım", "mülakat", "aday", "4 aşama", "aşamadan", "referans"),
-    "concept_password_auth": ("parola", "parolaları", "şifre", "şifresi", "14 karakter", "90 günde", "uzunluk", "periyodik", "karmaşıklık"),
-    "concept_vpn_mfa": ("vpn", "wireguard", "fido2", "mfa", "kimlik doğrulama", "çok faktörlü", "ağ geçidi"),
-    "concept_cyber_incident": ("siber", "ihlal", "ihlalleri", "cert", "olay", "müdahale", "sızıntı", "30 dakika"),
-    "concept_backup_dr": ("yedekleme", "3-2-1", "felaket", "kurtarma", "rpo", "rto", "veritabanı"),
-    "concept_encryption": ("şifreleme", "kriptografik", "aes-256-gcm", "tls 1.3", "gizli", "durağan"),
-    "concept_hardware_laptop": ("dizüstü", "bilgisayar", "laptop", "taşınabilir", "zimmet", "ekipman", "onarım", "tamiri", "bozulursa", "4 yıldır"),
-    "concept_travel_allowance": ("seyahat", "şehir dışı", "görevlendirme", "harcırah", "harcırahı", "yemek", "otel", "konaklama", "1.250 tl", "4.500 tl"),
-    "concept_expense_erp": ("masraf", "fiş", "fişleri", "fatura", "erp", "5 iş günü"),
-    "concept_procurement_tender": ("satın alma", "tedarikçi", "tedarikçiden", "ihale", "komisyon", "50.000 tl"),
+    "devam_yoklama": ("yoklama", "devam", "devamsızlık", "qr", "bluetooth", "gps", "elektronik yoklama"),
+    "cift_anadal_yandal": ("çift anadal", "çap", "yandal", "ikinci anadal", "2.72", "ilk % 20"),
+    "yatay_gecis": ("yatay geçiş", "kurumlararası", "kontenjan", "birinci öğretim", "ikinci öğretim"),
+    "muafiyet_intibak": ("muafiyet", "intibak", "kredi transferi", "dikey geçiş", "daha önce"),
+    "diploma_mezuniyet": ("diploma", "diplomanın", "geçici mezuniyet", "diploma eki", "karekod", "unvan"),
+    "derece_siralama": ("dereceye giren", "başarı sıralaması", "ilk üç derece", "mezunlar"),
+    "bagil_degerlendirme": ("bağıl değerlendirme", "çan", "ham başarı notu", "hbn", "standart sapma", "62,5"),
+    "not_donusum": ("not dönüşüm", "not donusum", "4 üzeri", "100 üzeri", "4'lük", "100'lük"),
+    "pedagojik_formasyon": ("pedagojik formasyon", "formasyon", "öğretmenlik", "5. yarıyıl", "3. sınıf"),
+    "ortak_egitim": ("ortak eğitim", "işyeri", "işyeri ortak eğitim", "denetçi", "uygulama"),
+    "universite_secmeli": ("üniversite seçmeli", "üsd", "seçmeli ders", "havuz"),
+    "sosyal_transkript": ("sosyal transkript", "asü-st", "toplumsal katkı", "liderlik", "kültür-sanat"),
+    "ders_disi_etkinlik": ("ders dışı etkinlik", "ders dışı etkinlikler", "merkez kampüs"),
+    "onceki_ogrenme": ("önceki öğrenme", "önceki öğrenmelerin", "serbest öğrenme", "akredite kurum"),
+    "ozel_ogrenci": ("özel öğrenci", "özel öğrencilik", "mazeret", "kronik"),
+    "sinav_itiraz": ("sınav sonuçlarına", "itiraz", "maddi hata", "ara sınav", "final", "bütünleme"),
+    "ogrenci_konseyi": ("öğrenci konseyi", "öğrenci temsilcisi", "seçimler", "aralık"),
+    "egitim_komisyonu": ("eğitim komisyonu", "senato", "raportör", "rektör yardımcısı"),
+    "bologna_akts": ("bologna", "akts", "ects", "hareketlilik", "koordinatörlük"),
+    "surec_degerlendirme": ("süreç değerlendirme", "yarıyıl içi", "ödev", "portfolyo", "kısa sınav"),
+    "veteriner_vehip": ("veteriner", "vehİp", "vehip", "intörn", "klinik", "300 akts", "onuncu yarıyıl"),
 }
 
 
@@ -357,15 +381,19 @@ def _deterministic_offline_embedding(text: str, dim: int = config.EMBEDDING_DIME
                 c_sign = 1.0 if ((ch >> offset) & 1) == 0 else -1.0
                 vec[c_idx] += c_sign * (1.8 * min(hits, 3))
 
-    # 2. Kelime ve karakter n-gram izdüşümü
+    # 2. Kelime ve karakter n-gram izdüşümü (saf sayısal tablo satırları anlamsal sinyali bastırmamalı)
     for token in tokens:
         if len(token) < 2:
             continue
+        is_num = token.isdigit()
         h = int(hashlib.md5(token.encode("utf-8")).hexdigest(), 16)
         idx = h % dim
         sign = 1.0 if ((h >> 16) & 1) == 0 else -1.0
-        vec[idx] += sign * (1.2 if len(token) >= 4 else 0.6)
+        weight = 0.15 if is_num else (1.2 if len(token) >= 4 else 0.6)
+        vec[idx] += sign * weight
 
+        if is_num:
+            continue
         for n in (3, 4):
             if len(token) >= n:
                 for i in range(len(token) - n + 1):
@@ -382,48 +410,67 @@ def _deterministic_offline_embedding(text: str, dim: int = config.EMBEDDING_DIME
 
 
 _OLLAMA_ONLINE_STATE: bool | None = None
+_QUERY_EMBEDDING_CACHE: dict[str, list[float]] = {}
+_MAX_QUERY_CACHE_SIZE = 512
 
 
-def is_ollama_reachable(timeout_sec: float = 0.8) -> bool:
+def is_ollama_reachable(timeout_sec: float = 1.0) -> bool:
     """
-    Ollama yerel sunucusunun (varsayılan 11434 portu) aktif olup olmadığını
-    hızlı soket kontrolüyle doğrular ve sonucu önbelleğe alır.
+    Ollama yerel sunucusunun (`/api/tags` ucuyla HTTP 200 dönerek) gerçekten erişilebilir
+    olup olmadığını vekil sunucuyu (proxy) atlayarak doğrular ve sonucu önbelleğe alır.
     """
     global _OLLAMA_ONLINE_STATE
     if _OLLAMA_ONLINE_STATE is not None:
         return _OLLAMA_ONLINE_STATE
 
-    import socket
-    from urllib.parse import urlparse
+    import urllib.request
 
-    parsed = urlparse(config.OLLAMA_HOST)
-    host = parsed.hostname or "127.0.0.1"
-    port = parsed.port or 11434
+    tags_url = f"{config.OLLAMA_HOST.rstrip('/')}/api/tags"
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with socket.create_connection((host, port), timeout=timeout_sec):
-            _OLLAMA_ONLINE_STATE = True
-    except OSError:
+        with opener.open(tags_url, timeout=timeout_sec) as resp:
+            _OLLAMA_ONLINE_STATE = resp.status == 200
+    except Exception:
         _OLLAMA_ONLINE_STATE = False
     return _OLLAMA_ONLINE_STATE
+
+
+def _cache_embeddings(texts: list[str], vectors: list[list[float]]) -> None:
+    """Sorgu vektörlerini bellek içi önbellekte saklar (VRAM değişimini önler)."""
+    if len(texts) > 64:
+        return
+    if len(_QUERY_EMBEDDING_CACHE) + len(texts) > _MAX_QUERY_CACHE_SIZE:
+        _QUERY_EMBEDDING_CACHE.clear()
+    for text, vec in zip(texts, vectors):
+        _QUERY_EMBEDDING_CACHE[text] = vec
 
 
 def compute_embeddings(texts: list[str]) -> list[list[float]]:
     """
     Metin listesini Ollama `bge-m3` modeli ile 1024 boyutlu vektörlere dönüştürür.
+    Bellek içi önbellekte bulunan sorgular için tekrar Ollama çağrısı yapmaz.
     Ollama çalışmıyorsa 1024 boyutlu deterministik yerel vektör üreticiye düşer.
     """
     if not texts:
         return []
 
+    if all(t in _QUERY_EMBEDDING_CACHE for t in texts):
+        return [_QUERY_EMBEDDING_CACHE[t] for t in texts]
+
     if is_ollama_reachable():
         try:
             import ollama
 
-            client = ollama.Client(host=config.OLLAMA_HOST, timeout=5.0)
-            response = client.embed(model=config.EMBEDDING_MODEL_NAME, input=texts)
-            embeddings = response.get("embeddings") if isinstance(response, dict) else getattr(response, "embeddings", None)
-            if embeddings and len(embeddings) == len(texts):
-                processed: list[list[float]] = []
+            client = ollama.Client(host=config.OLLAMA_HOST, timeout=120.0, trust_env=False)
+            processed: list[list[float]] = []
+            batch_size = 32
+            for start_idx in range(0, len(texts), batch_size):
+                batch = texts[start_idx : start_idx + batch_size]
+                response = client.embed(model=config.EMBEDDING_MODEL_NAME, input=batch)
+                embeddings = response.get("embeddings") if isinstance(response, dict) else getattr(response, "embeddings", None)
+                if not embeddings or len(embeddings) != len(batch):
+                    processed = []
+                    break
                 for emb in embeddings:
                     emb_list = list(emb)
                     if len(emb_list) < config.EMBEDDING_DIMENSION:
@@ -431,11 +478,15 @@ def compute_embeddings(texts: list[str]) -> list[list[float]]:
                     elif len(emb_list) > config.EMBEDDING_DIMENSION:
                         emb_list = emb_list[: config.EMBEDDING_DIMENSION]
                     processed.append(emb_list)
+            if len(processed) == len(texts):
+                _cache_embeddings(texts, processed)
                 return processed
         except Exception:
             pass
 
-    return [_deterministic_offline_embedding(t, config.EMBEDDING_DIMENSION) for t in texts]
+    fallback_vecs = [_deterministic_offline_embedding(t, config.EMBEDDING_DIMENSION) for t in texts]
+    _cache_embeddings(texts, fallback_vecs)
+    return fallback_vecs
 
 
 def get_chroma_collection(chroma_dir: Path = config.CHROMA_DB_DIR):
@@ -512,7 +563,11 @@ def ingest_directory(
         all_chunks.extend(doc_chunks)
         per_doc_counts[pdf_path.name] = len(doc_chunks)
 
-    embeddings = compute_embeddings([c.raw_text for c in all_chunks])
+    contextual_texts = [
+        f"{c.document_name.replace('_', ' ').replace('.pdf', '')} | {c.raw_text}"
+        for c in all_chunks
+    ]
+    embeddings = compute_embeddings(contextual_texts)
     save_chunks_to_sqlite(all_chunks, clear_existing=clear_existing)
     save_chunks_to_chroma(all_chunks, embeddings, clear_existing=clear_existing)
 

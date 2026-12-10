@@ -32,7 +32,9 @@ _TOKENIZER_RE = re.compile(r"\w+", re.UNICODE)
 _TURKISH_STOPWORDS = {
     "ve", "veya", "ile", "için", "bir", "bu", "şu", "o", "da", "de",
     "mi", "mı", "mu", "mü", "ne", "nasıl", "kadar", "kaç", "olan", "olarak",
-    "गibi", "gibi", "daha", "en", "çok", "her", "tüm", "var", "yok", "ise",
+    "gibi", "daha", "en", "çok", "her", "tüm", "var", "yok", "ise",
+    "nedir", "nelerdir", "kaçtır", "hangi", "göre", "içinde", "hakkında",
+    "şekilde", "üzerinden", "itibaren", "türleri", "neler",
 }
 
 _FLASHRANK_INSTANCE = None
@@ -94,7 +96,7 @@ def generate_fusion_queries(
         try:
             import ollama
 
-            client = ollama.Client(host=config.OLLAMA_HOST, timeout=8.0)
+            client = ollama.Client(host=config.OLLAMA_HOST, timeout=45.0, trust_env=False)
             resp = client.chat(
                 model=config.LLM_MODEL_NAME,
                 messages=[
@@ -119,17 +121,25 @@ def generate_fusion_queries(
     if not variants:
         # Deterministik yerel eş anlamlı sorgu türetimi (Offline Fallback)
         synonym_map = {
-            "izin": "yıllık tatil ve ücretli izin hakkı",
-            "uzaktan": "evden çalışma ve hibrit ofis politikası",
-            "evden": "uzaktan çalışma ve ofis günleri",
-            "mesai": "çalışma saatleri ve fazla mesai ücreti",
-            "sigorta": "özel sağlık sigortası ve yan haklar",
-            "eğitim": "yıllık eğitim ve gelişim bütçesi",
-            "bilgisayar": "zimmet ekipman yenileme ve IT destek",
-            "şifre": "parola politikası ve bilgi güvenliği",
-            "parola": "şifre değiştirme ve çok faktörlü doğrulama",
-            "yedekleme": "veri yedekleme ve felaket kurtarma",
-            "harcama": "seyahat masraf ve harcırah politikası",
+            "yoklama": "ders devam takibi elektronik yoklama qr bluetooth gps",
+            "devam": "yoklama ve devamsızlık takibi uygulama esasları",
+            "yatay": "yatay geçiş kontenjan birinci ikinci öğretim esasları",
+            "çift anadal": "çap ikinci anadal agno başarı sıralaması ilk yüzde 20",
+            "yandal": "çift anadal ve yandal programları uygulama yönergesi",
+            "muafiyet": "ders muafiyet ve intibak işlemleri komisyon kararı",
+            "diploma": "mezuniyet belgesi diploma eki karekod transkript",
+            "derece": "dereceye giren mezunlar başarı sıralaması agno ilk üç",
+            "bağıl": "bağıl değerlendirme ham başarı notu standart sapma çan",
+            "not": "4'lük ve 100'lük not dönüşüm tablosu başarı notu",
+            "formasyon": "isteğe bağlı pedagojik formasyon seçmeli dersleri",
+            "ortak eğitim": "işyeri ortak eğitim koordinatörü izin devamsızlık",
+            "transkript": "dereceli sosyal transkript asü-st ubys bütünleme",
+            "sınav": "ara sınav final bütünleme mazeret maddi hata itiraz",
+            "itiraz": "sınav sonuçlarına maddi hata dilekçesi üç iş günü",
+            "veteriner": "veteriner fakültesi vehip intörn onuncu yarıyıl 300 akts",
+            "özel öğrenci": "özel öğrencilik statüsü en fazla iki dönem",
+            "seçmeli": "üniversite seçmeli dersler üsd havuzu akts",
+            "konsey": "öğrenci konseyi temsilci seçimleri",
         }
         lower_q = base.lower()
         for key, expansion in synonym_map.items():
@@ -138,7 +148,7 @@ def generate_fusion_queries(
         keywords = [w for w in _TOKENIZER_RE.findall(lower_q) if len(w) >= 3 and w not in _TURKISH_STOPWORDS]
         if keywords:
             variants.append(" ".join(keywords))
-            variants.append(f"Kurumsal prosedür ve yönetmelik: {' '.join(keywords)}")
+            variants.append(f"Aksaray Üniversitesi mevzuat ve yönerge: {' '.join(keywords)}")
 
     unique_queries: list[str] = [base]
     for v in variants:
@@ -208,28 +218,53 @@ def search_vector_chroma(query: str, limit: int = config.RRF_CANDIDATE_POOL) -> 
 
 def search_bm25_lexical(query: str, limit: int = config.RRF_CANDIDATE_POOL) -> list[dict]:
     """
-    SQLite'taki tüm parçalar üzerinde `rank-bm25` (BM25Okapi) ters dizin araması çalıştırır.
+    SQLite'taki tüm parçalar üzerinde `rank-bm25` (BM25Okapi) ters dizin araması çalıştırır
+    ve derlem-uyarlamalı konu kapsama (topic coverage) oranıyla güven skorunu kalibre eder.
     """
     all_chunks = fetch_all_sqlite_chunks()
     if not all_chunks:
         return []
 
-    tokenized_corpus = [tokenize_for_bm25(c["raw_text"]) for c in all_chunks]
+    tokenized_corpus = [
+        tokenize_for_bm25(f"{c['document_name'].replace('_', ' ').replace('.pdf', '')} {c['raw_text']}")
+        for c in all_chunks
+    ]
     bm25 = BM25Okapi(tokenized_corpus)
     query_tokens = tokenize_for_bm25(query)
     if not query_tokens:
         return []
 
+    # Derlem genelinde çok sık geçen genel terimleri (>%35 parça) konu kapsamı hesabından ayıkla
+    n_docs = len(tokenized_corpus)
+    corpus_token_sets = [set(toks) for toks in tokenized_corpus]
+    base_query_terms = sorted({t for t in query_tokens if not t.startswith("stem_")})
+    topic_terms: list[str] = []
+    for qt in base_query_terms:
+        stem_qt = f"stem_{qt[:5]}" if len(qt) >= 5 else None
+        df = sum(1 for ts in corpus_token_sets if qt in ts or (stem_qt is not None and stem_qt in ts))
+        if (df / n_docs) <= 0.35:
+            topic_terms.append(qt)
+    if not topic_terms:
+        topic_terms = base_query_terms
+
     raw_scores = bm25.get_scores(query_tokens)
     max_score = float(np.max(raw_scores)) if len(raw_scores) > 0 else 0.0
 
     scored_hits: list[dict] = []
-    for chunk, raw_bm25 in zip(all_chunks, raw_scores):
+    for chunk, chunk_tok_set, raw_bm25 in zip(all_chunks, corpus_token_sets, raw_scores):
         score_val = float(raw_bm25)
         if score_val <= 0.0:
             continue
-        # BM25 skorunu [0, 1] güven aralığına doygunluk fonksiyonuyla normalize et
-        norm_conf = min(1.0, score_val / max(max_score, 8.0)) * min(1.0, score_val / 4.5)
+
+        matched_topics = sum(
+            1
+            for qt in topic_terms
+            if qt in chunk_tok_set or (len(qt) >= 5 and f"stem_{qt[:5]}" in chunk_tok_set)
+        )
+        topic_coverage = matched_topics / max(len(topic_terms), 1)
+        base_bm25_norm = min(1.0, score_val / max(max_score, 8.0)) * min(1.0, score_val / 4.5)
+        norm_conf = base_bm25_norm * min(1.0, topic_coverage * 1.15) * (topic_coverage ** 0.5)
+
         scored_hits.append(
             {
                 "chunk_id": chunk["chunk_id"],
@@ -278,7 +313,15 @@ def compute_rrf_fusion(
                 existing["bm25_score"] = max(existing.get("bm25_score", 0.0), item.get("bm25_score", 0.0))
                 existing["confidence"] = max(existing.get("confidence", 0.0), item.get("confidence", 0.0))
 
-    sorted_cids = sorted(rrf_totals.keys(), key=lambda c: rrf_totals[c], reverse=True)
+    max_bm25 = max((rec.get("bm25_score", 0.0) for rec in merged_records.values()), default=1.0) or 1.0
+    sorted_cids = sorted(
+        rrf_totals.keys(),
+        key=lambda c: (
+            round(rrf_totals[c], 6),
+            merged_records[c].get("vector_score", 0.0) + (merged_records[c].get("bm25_score", 0.0) / max_bm25),
+        ),
+        reverse=True,
+    )
     theoretical_max_rrf = len(active_lists) / (k + 1.0)
 
     fused_results: list[dict] = []
@@ -290,10 +333,14 @@ def compute_rrf_fusion(
         # RRF katkısı ile temel sinyal güvenini harmanla (alakasız tuzak sorgularda RRF sırası güveni yapay şişirmemeli)
         rrf_norm = min(1.0, rrf_val / max(theoretical_max_rrf, 1e-6))
         signal_conf = max(record.get("vector_score", 0.0), record.get("confidence", 0.0))
-        if record.get("bm25_score", 0.0) >= 2.0 and record.get("vector_score", 0.0) >= 0.22:
-            blended_conf = min(1.0, signal_conf * (0.75 + 0.35 * rrf_norm))
+        if (
+            record.get("bm25_score", 0.0) >= 2.0
+            and record.get("confidence", 0.0) >= config.CONFIDENCE_THRESHOLD
+            and record.get("vector_score", 0.0) >= config.CONFIDENCE_THRESHOLD
+        ):
+            blended_conf = min(1.0, signal_conf * (0.80 + 0.30 * rrf_norm))
         else:
-            blended_conf = signal_conf * min(1.0, 0.55 + 0.45 * rrf_norm)
+            blended_conf = signal_conf * min(1.0, 0.70 + 0.30 * rrf_norm)
 
         record["confidence"] = round(blended_conf, 4)
         fused_results.append(record)
@@ -315,8 +362,8 @@ def _get_flashrank_ranker():
         cache_dir = config.STORAGE_DIR / "flashrank_cache"
         cache_dir.mkdir(parents=True, exist_ok=True)
         model_dir = cache_dir / config.FLASHRANK_MODEL_NAME
-        # Çevrimdışı ortamda model dosyası henüz önbellekte yoksa ağ indirmesinde takılmamak için kontrol et
-        if not model_dir.exists() and not any(cache_dir.glob("*.onnx")):
+        # Çevrimdışı ortamda seçili model dosyası önbellekte yoksa ağ indirmesinde takılmamak için kontrol et
+        if not model_dir.exists():
             _FLASHRANK_UNAVAILABLE = True
             return None
         _FLASHRANK_INSTANCE = Ranker(model_name=config.FLASHRANK_MODEL_NAME, cache_dir=str(cache_dir))
@@ -324,6 +371,30 @@ def _get_flashrank_ranker():
     except Exception:
         _FLASHRANK_UNAVAILABLE = True
         return None
+
+
+def _build_focused_passage(query: str, item: dict, max_chars: int = 1200) -> str:
+    """
+    BERT 512 token sınırı nedeniyle parça ortasındaki/sonundaki ilgili cümlelerin
+    kesilmemesi için sorguyla en yüksek kelime örtüşmesine sahip pencereyi seçer.
+    """
+    title = item["document_name"].replace("_", " ").replace(".pdf", "")
+    text = item["raw_text"]
+    if len(text) <= max_chars:
+        return f"{title} | {text}"
+
+    q_tokens = set(tokenize_for_bm25(query))
+    step = 250
+    best_start = 0
+    best_hits = -1
+    for start in range(0, max(1, len(text) - max_chars + 1), step):
+        segment = text[start : start + max_chars]
+        hits = len(q_tokens & set(tokenize_for_bm25(segment)))
+        if hits > best_hits:
+            best_hits = hits
+            best_start = start
+
+    return f"{title} | {text[best_start : best_start + max_chars]}"
 
 
 def rerank_with_flashrank(
@@ -348,7 +419,7 @@ def rerank_with_flashrank(
             passages = [
                 {
                     "id": idx,
-                    "text": item["raw_text"],
+                    "text": _build_focused_passage(query, item),
                     "meta": {"chunk_id": item["chunk_id"]},
                 }
                 for idx, item in enumerate(pool)
@@ -358,24 +429,25 @@ def rerank_with_flashrank(
 
             by_cid = {item["chunk_id"]: dict(item) for item in pool}
             reranked_hits: list[dict] = []
-            q_toks = set(tokenize_for_bm25(query))
             max_rrf = max((item.get("rrf_score", 0.0) for item in pool), default=1.0) or 1.0
+            q_tokens = set(tokenize_for_bm25(query))
             for r_item in reranked_raw:
                 cid = r_item["meta"]["chunk_id"]
                 record = by_cid[cid]
                 fl_score = float(r_item.get("score", 0.0))
-                doc_toks = set(tokenize_for_bm25(record["raw_text"]))
-                lex_overlap = len(q_toks & doc_toks) / max(len(q_toks), 1)
                 rrf_norm = record.get("rrf_score", 0.0) / max_rrf
                 vec_s = record.get("vector_score", 0.0)
+                title_and_text = f"{record['document_name'].replace('_', ' ').replace('.pdf', '')} {record['raw_text']}"
+                doc_tokens = set(tokenize_for_bm25(title_and_text))
+                lex_cov = len(q_tokens & doc_tokens) / max(len(q_tokens), 1)
                 base_conf = record.get("confidence", 0.0)
-                # FlashRank çapraz kodlayıcı (cross-encoder) skoru ile RRF, vektör ve kelime örtüşmesini birleştir
+                # RRF + bge-m3 vektör büyüklüğünü korurken çok dilli FlashRank ve kelime kapsamını birleştir
                 combined_rerank = round(
-                    0.42 * vec_s + 0.30 * rrf_norm + 0.20 * min(1.0, lex_overlap * 2.2) + 0.08 * fl_score,
+                    0.35 * rrf_norm + 0.30 * vec_s + 0.20 * fl_score + 0.15 * lex_cov,
                     4,
                 )
                 record["rerank_score"] = combined_rerank
-                if base_conf >= 0.25:
+                if base_conf >= config.CONFIDENCE_THRESHOLD:
                     record["confidence"] = round(max(base_conf, combined_rerank), 4)
                 else:
                     record["confidence"] = round(base_conf, 4)

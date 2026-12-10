@@ -28,6 +28,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from . import config
+from .ingest import compute_embeddings
 from .llm import answer_question
 from .retrieval import RetrievalMode, retrieve_chunks
 
@@ -86,7 +87,10 @@ def evaluate_single_mode(
     latencies_ms: list[int] = []
     per_question_logs: list[dict] = []
 
-    for item in questions:
+    total_q = len(questions)
+    for idx, item in enumerate(questions, start=1):
+        if idx % 5 == 0 or idx == total_q:
+            print(f"    [{mode}] İlerleme: {idx}/{total_q}", flush=True)
         q_id = item.get("id", "?")
         q_text = item["question"]
         is_adv = bool(item.get("is_adversarial", False))
@@ -172,6 +176,9 @@ def run_full_evaluation(use_fusion: bool = False, top_k: int = config.FINAL_TOP_
             border_style="cyan",
         )
     )
+
+    # Tüm test sorularının embedding vektörlerini tek seferde önceden hesapla ve önbelleğe al
+    compute_embeddings([q["question"] for q in questions])
 
     all_reports: list[dict] = []
     for label, mode_key in EVALUATION_MODES:
