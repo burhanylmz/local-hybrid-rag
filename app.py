@@ -405,15 +405,15 @@ with st.sidebar:
     )
     use_fusion = st.toggle(
         "RAG-Fusion (Çoklu Sorgu Türetimi)",
-        value=False,
+        value=config.DEFAULT_USE_FUSION,
         help="Açık olduğunda sorunuzdan eş anlamlı 3-4 alternatif arama sorgusu daha üretilir ve hepsi birden aranıp RRF ile birleştirilir. Belgede farklı kelimeler geçiyorsa isabeti artırır.",
     )
     top_k = st.slider(
         "Seçilecek Parça Sayısı (Top-K)",
         min_value=2,
-        max_value=8,
+        max_value=12,
         value=config.FINAL_TOP_K,
-        help="Arama ve FlashRank yeniden sıralaması sonrasında modele bağlam (kanıt) olarak gönderilecek en alakalı metin parçası sayısıdır. 3-5 arası idealdir.",
+        help="Arama ve FlashRank yeniden sıralaması sonrasında modele bağlam (kanıt) olarak gönderilecek en alakalı metin parçası sayısıdır (Varsayılan: 8).",
     )
 
     st.divider()

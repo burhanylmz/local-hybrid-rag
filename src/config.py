@@ -53,8 +53,9 @@ APPROX_CHARS_PER_TOKEN: int = 4  # Yaklaşık 1 token ~ 4 karakter
 
 # --- Hibrit Arama, RAG-Fusion ve FlashRank Ayarları ---
 RRF_K: int = 60                  # Reciprocal Rank Fusion sabiti: Σ 1 / (60 + rank)
-RRF_CANDIDATE_POOL: int = 20     # FlashRank'e gönderilecek en iyi RRF aday sayısı
-FINAL_TOP_K: int = 4             # Yeniden sıralama sonrası LLM'e aktarılacak parça sayısı (3-5 arası)
+RRF_CANDIDATE_POOL: int = 25     # FlashRank'e gönderilecek en iyi RRF aday sayısı
+FINAL_TOP_K: int = 8             # Yeniden sıralama sonrası LLM'e aktarılacak varsayılan parça sayısı
+DEFAULT_USE_FUSION: bool = True  # RAG-Fusion çoklu sorgu türetimi varsayılan olarak açık
 FUSION_QUERY_VARIANTS: int = 3   # RAG-Fusion aktifken türetilecek alternatif sorgu sayısı
 FLASHRANK_MODEL_NAME: str = os.getenv("RAG_FLASHRANK_MODEL", "ms-marco-MultiBERT-L-12")
 

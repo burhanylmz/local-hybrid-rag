@@ -63,8 +63,8 @@ class AskRequest(BaseModel):
         description="Arama modu: vector | bm25 | hybrid_rrf | hybrid_rerank",
     )
     use_fusion: bool = Field(
-        default=False,
-        description="RAG-Fusion ile 3-4 alternatif sorgu türetimini etkinleştir",
+        default=config.DEFAULT_USE_FUSION,
+        description="RAG-Fusion ile 3-4 alternatif sorgu türetimini etkinleştir (varsayılan: açık)",
     )
     top_k: int = Field(
         default=config.FINAL_TOP_K,

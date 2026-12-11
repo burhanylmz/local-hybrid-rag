@@ -85,9 +85,15 @@ def generate_fusion_queries(
         return []
 
     prompt = (
-        f"Kullanıcının kurumsal belge arama sorusunu, aynı bilgiyi hedefleyen fakat "
-        f"farklı kelimeler ve eş anlamlılar kullanan {num_variants} alternatif arama sorgusuna dönüştür.\n"
-        f"Sadece geçerli bir JSON nesnesi döndür: {{\"queries\": [\"...\", \"...\"]}}\n\n"
+        f"Kullanıcının kurumsal belge arama sorusundan, resmi yönetmelik, sözleşme veya prosedür "
+        f"maddelerini bulmayı kolaylaştıracak {num_variants} adet FARKLI açılı Türkçe arama sorgusu üret.\n"
+        f"KURALLAR:\n"
+        f"1. Yalnızca doğal ve düzgün Türkçe kullan; kesinlikle İngilizce veya uydurma kelime yazma.\n"
+        f"2. Aynı kelimelerin sırasını değiştirip tekrar etme; her sorgu farklı bir resmi ifade açısı kullansın:\n"
+        f"   - 1. sorgu: Sorudaki kısaltmaların açık Türkçe tam karşılıklarıyla resmi koşul/şart ifadesi,\n"
+        f"   - 2. sorgu: Bilginin yer alabileceği üst madde/plan/program yapısı başlığı (ör. eğitim veya hizmet planı toplam kredi, süre, kapsam ve ders/işlem yükü),\n"
+        f"   - 3. sorgu: Tamamlama, hak kazanma, belge/onay alma için aranan asgari sayısal sınırlar ve ortalamalar.\n"
+        f"Sadece geçerli bir JSON nesnesi döndür: {{\"queries\": [\"...\", \"...\", \"...\"]}}\n\n"
         f"Orijinal Soru: {base}"
     )
 
@@ -102,12 +108,15 @@ def generate_fusion_queries(
                 messages=[
                     {
                         "role": "system",
-                        "content": "Sen kurumsal bilgi erişim uzmanısın. Sadece JSON formatında alternatif sorgular üretirsin.",
+                        "content": (
+                            "Sen Türkçe kurumsal bilgi erişim uzmanısın. Kısaltmaları tam Türkçe "
+                            "karşılıklarına açar, yalnızca Türkçe JSON formatında arama sorguları üretirsin."
+                        ),
                     },
                     {"role": "user", "content": prompt},
                 ],
                 format="json",
-                options={"temperature": 0.2},
+                options={"temperature": 0.0},
             )
             content = resp["message"]["content"] if isinstance(resp, dict) else resp.message.content
             parsed = json.loads(content)
@@ -454,7 +463,7 @@ def rerank_with_flashrank(
                 reranked_hits.append(record)
 
             reranked_hits.sort(key=lambda x: (x["rerank_score"] or 0.0, x["rrf_score"]), reverse=True)
-            return reranked_hits[:top_k]
+            return _select_diverse_top_k(reranked_hits, top_k=top_k)
         except Exception:
             pass
 
@@ -472,14 +481,48 @@ def rerank_with_flashrank(
         rescored.append(rec)
 
     rescored.sort(key=lambda x: (x["rerank_score"] or 0.0, x["rrf_score"]), reverse=True)
-    return rescored[:top_k]
+    return _select_diverse_top_k(rescored, top_k=top_k)
+
+
+def _select_diverse_top_k(ranked_chunks: list[dict], top_k: int, max_jaccard: float = 0.72) -> list[dict]:
+    """
+    MMR benzeri matematiksel çeşitlilik filtresi: Farklı tarihli/kopya belgelerdeki
+    neredeyse birebir aynı paragrafların (>= %72 Jaccard kelime benzerliği) Top-K
+    kontenjanını tek başına doldurmasını önler.
+    """
+    selected: list[dict] = []
+    selected_token_sets: list[set[str]] = []
+    deferred: list[dict] = []
+
+    for item in ranked_chunks:
+        toks = {t for t in _TOKENIZER_RE.findall(item["raw_text"].lower()) if len(t) >= 3}
+        is_near_dup = False
+        if toks:
+            for prev_toks in selected_token_sets:
+                union_len = len(toks | prev_toks)
+                if union_len > 0 and (len(toks & prev_toks) / union_len) >= max_jaccard:
+                    is_near_dup = True
+                    break
+        if is_near_dup:
+            deferred.append(item)
+        else:
+            selected.append(item)
+            selected_token_sets.append(toks)
+            if len(selected) >= top_k:
+                return selected
+
+    for item in deferred:
+        if len(selected) >= top_k:
+            break
+        selected.append(item)
+    return selected
 
 
 def retrieve_chunks(
     query: str,
     mode: RetrievalMode = "hybrid_rerank",
     top_k: int = config.FINAL_TOP_K,
-    use_fusion: bool = False,
+    use_fusion: bool = config.DEFAULT_USE_FUSION,
 ) -> dict:
     """
     Ana arama yönlendiricisi.
@@ -487,11 +530,14 @@ def retrieve_chunks(
       - "vector"        : Yalnızca ChromaDB 1024-dim Vektör Araması
       - "bm25"          : Yalnızca rank-bm25 Anahtar Kelime Araması
       - "hybrid_rrf"    : Vektör + BM25 -> RRF (k=60) Birleştirme
-      - "hybrid_rerank" : Vektör + BM25 -> RRF (k=60) En İyi 20 Aday -> FlashRank CPU Yeniden Sıralama
+      - "hybrid_rerank" : Vektör + BM25 -> RRF (k=60) En İyi Adaylar -> FlashRank CPU Yeniden Sıralama
     """
     queries = generate_fusion_queries(query) if use_fusion else [query.strip()]
     if not queries or not queries[0]:
         return {"queries": [], "candidates_count": 0, "chunks": []}
+
+    if mode != "bm25" and len(queries) > 1:
+        compute_embeddings(queries)
 
     if mode == "vector":
         lists = [search_vector_chroma(q, limit=config.RRF_CANDIDATE_POOL) for q in queries]

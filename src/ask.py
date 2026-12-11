@@ -112,7 +112,7 @@ def render_single_result(result: dict, show_chunks: bool = False) -> None:
         console.print(cit_table)
 
 
-def run_comparison(query: str, use_fusion: bool = False, show_chunks: bool = False, top_k: int = config.FINAL_TOP_K) -> None:
+def run_comparison(query: str, use_fusion: bool = config.DEFAULT_USE_FUSION, show_chunks: bool = False, top_k: int = config.FINAL_TOP_K) -> None:
     """
     Vektör, BM25 ve Hibrit+Rerank modlarını yan yana çalıştırıp Rich tablosuyla kıyaslar.
     """
@@ -180,8 +180,16 @@ def main() -> None:
     )
     parser.add_argument(
         "--fusion",
+        dest="fusion",
         action="store_true",
-        help="RAG-Fusion ile çoklu sorgu türetimini etkinleştir",
+        default=config.DEFAULT_USE_FUSION,
+        help="RAG-Fusion ile çoklu sorgu türetimini etkinleştir (varsayılan: açık)",
+    )
+    parser.add_argument(
+        "--no-fusion",
+        dest="fusion",
+        action="store_false",
+        help="RAG-Fusion çoklu sorgu türetimini devre dışı bırak",
     )
     parser.add_argument(
         "--compare",
@@ -197,7 +205,7 @@ def main() -> None:
         "--top-k",
         type=int,
         default=config.FINAL_TOP_K,
-        help="Seçilecek parça sayısı (varsayılan: 4)",
+        help="Seçilecek parça sayısı (varsayılan: 8)",
     )
     args = parser.parse_args()
 

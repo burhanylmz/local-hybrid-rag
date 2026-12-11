@@ -29,7 +29,7 @@ KESİN KURALLAR:
 1. Yalnızca sağlanan kaynak parçalardaki açık bilgileri kullan. Kendi genel kültürünü veya tahminlerini ASLA ekleme.
 2. Sorunun yanıtı kaynak parçalarda açıkça yer almıyorsa yalnızca şu cümleyi yaz: "Belgelerde bu bilgi bulunmamaktadır."
 3. Yanıtındaki her bilgi cümlesinin sonuna ilgili parçanın numarasını köşeli parantez içinde [1], [2] formatında kaynak atfı olarak ekle.
-4. Yanıtını Türkçe, net, kurumsal ve doğrudan soruyu yanıtlayacak şekilde yaz."""
+4. Sorunun yanıtı kaynak parçalarda birden fazla madde veya koşul içeriyorsa tüm ilgili koşulları eksiksiz birleştirerek Türkçe, net, kurumsal ve doğrudan soruyu yanıtlayacak şekilde yaz."""
 
 
 def layer1_validate_input(query: str) -> tuple[bool, str]:
@@ -68,11 +68,13 @@ def layer3_generation_options() -> dict:
     """
     Katman 3 — Yorumsuz Çıkarım:
     Ollama çağrılarında yaratıcılığı ve rastgeleliği sıfırlayan deterministik parametreleri döner.
+    Top-K=8 parça bağlamının tamamını baştan kesilmeden kapsamak için num_ctx=6144 kullanılır.
     """
     return {
         "temperature": config.LLM_TEMPERATURE,  # 0.0
         "top_p": 1.0,
         "seed": 42,
+        "num_ctx": 6144,
     }
 
 
@@ -129,17 +131,19 @@ def compute_lexical_overlap(answer_text: str, chunks: list[dict]) -> float:
     return round(matched / len(ans_tokens), 4)
 
 
-def _has_repetitive_loop(text: str, n: int = config.MAX_NGRAM_REPEAT) -> bool:
-    """Bozuk LLM üretimlerinde görülen n-gram kısır döngülerini tespit eder."""
+def _has_repetitive_loop(text: str, n: int = 5, max_repeats: int = config.MAX_NGRAM_REPEAT) -> bool:
+    """Bozuk LLM üretimlerinde görülen n-gram kısır döngülerini (aynı 5'li dizinin 4+ kez tekrarı) tespit eder."""
     words = text.split()
-    if len(words) < n * 2:
+    threshold = max(4, max_repeats)
+    if len(words) < n * threshold:
         return False
-    seen: set[tuple[str, ...]] = set()
+    counts: dict[tuple[str, ...], int] = {}
     for i in range(len(words) - n + 1):
         gram = tuple(words[i : i + n])
-        if gram in seen:
+        new_cnt = counts.get(gram, 0) + 1
+        if new_cnt >= threshold:
             return True
-        seen.add(gram)
+        counts[gram] = new_cnt
     return False
 
 

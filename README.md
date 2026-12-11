@@ -20,14 +20,14 @@ Kurumsal PDF belgeleri ve üniversite yönergeleri üzerinde **%100 çevrimdış
   - **ChromaDB**: 1024 boyutlu `bge-m3` yoğun (dense) vektör indeksini tutar ve NumPy ile kosinüs benzerliği doğrulaması yapar.
   - **SQLite**: Ham parça metinlerini (`raw_text`), PDF dosya adını (`document_name`), sayfa numarasını (`page_number`) ve parça sırasını ilişkisel olarak saklar.
 - **Hibrit Arama + RAG-Fusion + RRF ($k=60$)**:
-  - **RAG-Fusion**: Kullanıcı sorusundan 3–4 alternatif arama sorgusu türeterek kelime uyumsuzluğu (vocabulary mismatch) sorununu aşar.
+  - **RAG-Fusion (Varsayılan Açık)**: Kullanıcı sorusundan kısaltma açılımı, resmi madde/plan başlığı ve sayısal sınırlar odağında 3 farklı açılı Türkçe arama sorgusu türeterek kelime uyumsuzluğu (vocabulary mismatch) sorununu sektörden bağımsız aşar.
   - **Reciprocal Rank Fusion ($k=60$)**: Anlamsal vektör araması ile `rank-bm25` (`BM25Okapi`) anahtar kelime aramasından gelen farklı ölçekteki listeleri sıra tabanlı birleştirir:
     $$\text{RRF\_Skoru}(d) = \sum_{m} \frac{1}{60 + \text{Sıra}_m(d)}$$
-- **FlashRank Çok Dilli CPU Reranker (ONNX)**: RRF birleştirmesinden çıkan en iyi 20 adayı GPU gerektirmeden CPU üzerinde çalışan çok dilli `ms-marco-MultiBERT-L-12` çapraz kodlayıcı (cross-encoder) modeliyle (512 token sınırında kesilmeyi önleyen sorgu odaklı pencereleme ve `bge-m3` + kelime kapsamı harmanlamasıyla) yeniden sıralayarak en alakalı 4 parçayı seçer.
+- **FlashRank Çok Dilli CPU Reranker (ONNX) & Çeşitlilik Seçimi**: RRF birleştirmesinden çıkan en iyi 25 adayı GPU gerektirmeden CPU üzerinde çalışan çok dilli `ms-marco-MultiBERT-L-12` çapraz kodlayıcı (cross-encoder) modeliyle (512 token sınırında kesilmeyi önleyen sorgu odaklı pencereleme ve `bge-m3` + kelime kapsamı harmanlamasıyla) yeniden sıralar; MMR/Jaccard çeşitlilik filtresiyle mükerrer paragrafları eleyerek en alakalı `8` parçayı (`Top-K = 8`) seçer.
 - **5 Katmanlı Halüsinasyon Kalkanı (`src/guardrails.py`)**:
   1. **Katman 1 — Girdi Denetimi**: Minimum karakter sınırının (`4 karakter`) altındaki boş veya anlamsız sorguları LLM'e gitmeden reddeder.
   2. **Katman 2 — Güven Eşiği (Confidence Gate)**: Getirilen en iyi parçanın güven skoru eşik değerinin (`0.61`) altındaysa LLM hiç çağrılmaz; doğrudan `"Belgelerde bu bilgi bulunmamaktadır."` yanıtı dönülür.
-  3. **Katman 3 — Yorumsuz Çıkarım (`temperature = 0`)**: Tüm model çağrılarında rastgelelik ve yaratıcılık sıfırlanır.
+  3. **Katman 3 — Yorumsuz Çıkarım (`temperature = 0`, `num_ctx = 6144`)**: Tüm model çağrılarında rastgelelik sıfırlanır ve 8 parçalık bağlam kırpılmadan tam işlenir.
   4. **Katman 4 — Zorunlu Kaynak ve Sayfa Atfı**: Sistem promptu her bilginin sonuna `[1]`, `[2]` formatında PDF adı ve sayfa numarası eklenmesini zorunlu kılar.
   5. **Katman 5 — Kelime Örtüşme Kontrolü & Extractive Fallback**: Üretilen yanıtın getirilen kaynak parçalarla kelime örtüşme oranını (`compute_lexical_overlap`) denetler; uydurma riski varsa LLM yanıtını iptal edip belgedeki orijinal ham cümleyi doğrudan ekrana basar.
 

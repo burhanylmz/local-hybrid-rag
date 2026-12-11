@@ -60,7 +60,7 @@ def _call_ollama_chat(system_prompt: str, user_prompt: str) -> str | None:
     try:
         import ollama
 
-        client = ollama.Client(host=config.OLLAMA_HOST, timeout=120.0, trust_env=False)
+        client = ollama.Client(host=config.OLLAMA_HOST, timeout=180.0, trust_env=False)
         response = client.chat(
             model=config.LLM_MODEL_NAME,
             messages=[
@@ -296,7 +296,7 @@ def answer_question(
     query: str,
     mode: RetrievalMode = "hybrid_rerank",
     top_k: int = config.FINAL_TOP_K,
-    use_fusion: bool = False,
+    use_fusion: bool = config.DEFAULT_USE_FUSION,
 ) -> dict:
     """
     5 Katmanlı Halüsinasyon Kalkanı ile korunan uçtan uca kurumsal RAG soru-cevap fonksiyonu.

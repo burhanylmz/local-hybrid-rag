@@ -414,14 +414,15 @@ _QUERY_EMBEDDING_CACHE: dict[str, list[float]] = {}
 _MAX_QUERY_CACHE_SIZE = 512
 
 
-def is_ollama_reachable(timeout_sec: float = 1.0) -> bool:
+def is_ollama_reachable(timeout_sec: float = 5.0) -> bool:
     """
     Ollama yerel sunucusunun (`/api/tags` ucuyla HTTP 200 dönerek) gerçekten erişilebilir
-    olup olmadığını vekil sunucuyu (proxy) atlayarak doğrular ve sonucu önbelleğe alır.
+    olup olmadığını vekil sunucuyu (proxy) atlayarak doğrular. Geçici VRAM model değişimi
+    gecikmelerinin kalıcı çevrimdışı durumuna kilitlememesi için yalnızca pozitif sonucu önbelleğe alır.
     """
     global _OLLAMA_ONLINE_STATE
-    if _OLLAMA_ONLINE_STATE is not None:
-        return _OLLAMA_ONLINE_STATE
+    if _OLLAMA_ONLINE_STATE is True:
+        return True
 
     import urllib.request
 
@@ -429,10 +430,12 @@ def is_ollama_reachable(timeout_sec: float = 1.0) -> bool:
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
         with opener.open(tags_url, timeout=timeout_sec) as resp:
-            _OLLAMA_ONLINE_STATE = resp.status == 200
+            if resp.status == 200:
+                _OLLAMA_ONLINE_STATE = True
+                return True
     except Exception:
-        _OLLAMA_ONLINE_STATE = False
-    return _OLLAMA_ONLINE_STATE
+        pass
+    return False
 
 
 def _cache_embeddings(texts: list[str], vectors: list[list[float]]) -> None:
